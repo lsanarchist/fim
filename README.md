@@ -24,9 +24,13 @@ Blok sa mení každý deň o polnoci a **nie je** to incident.
    dnes musí mať dnešný dátum.
 4. Každý nový incident sa zapíše do logu, do tabuľky `incidents` a pošle sa
    jedna správa na Telegram. Keď sa stav vráti do poriadku, príde jedna správa
-   „obnovené“. Rovnaký incident sa v ďalších cykloch neopakuje.
+   „obnovené“. Rovnaký incident sa v ďalších cykloch neopakuje. Ak v jednom
+   cykle vznikne viac ako 5 udalostí (napr. 1000 nových súborov), príde jedna
+   súhrnná správa; podrobnosti sú v logu.
 5. Ak Telegram nie je dostupný, správa ostane v tabuľke `outbox`, do logu sa
-   zapíše `ALERT_FAILED` a v ďalšom cykle sa pošle znova. Monitorovanie beží ďalej.
+   raz zapíše `ALERT_FAILED` a v ďalšom cykle sa pošle znova. Správa, ktorú
+   Telegram odmietne (HTTP 400), neblokuje ďalšie; text sa skracuje na 4000
+   znakov. Monitorovanie beží ďalej.
 
 ## Zostavenie a testy
 
@@ -62,11 +66,18 @@ Token sa nikdy nevypisuje do logu ani do chybových hlášok.
 
 ```
 fim <config.json> init        vytvorí baseline (existujúcu nikdy neprepíše)
+fim <config.json> accept      po plánovanej zmene nahradí baseline (log + správa)
 fim <config.json> check       jedna kontrola; exit 0 = čisté, 1 = incident, 2 = chyba
 fim <config.json> watch       kontrola každých interval_seconds
 fim <config.json> page        zapíše dnešný dátum a meniny do index.html
 fim <config.json> alert-test  pošle testovaciu správu na Telegram
 ```
+
+Plánovaná zmena webu: upraviť súbor a spustiť
+`sudo -u fim fim /etc/fim/config.json accept`. Každá prijatá zmena sa zapíše do
+logu (`ACCEPTED`) a príde správa „baseline zmenená administrátorom“. Pri zmene
+šablóny `index.html` treba baseline vytvoriť znova (zastaviť `fim`, zmazať
+databázu, `page`, `init`).
 
 `page` prepíše `index.html` len vtedy, ak sa stránka mimo denného bloku zhoduje
 s baseline. Upravenú stránku neopraví potichu, aby sa nestratili dôkazy.
@@ -94,7 +105,7 @@ sudo deploy/install.sh   # 2. beh: page, init, nginx, systemd
 | šablóna, kalendár | `/usr/local/share/fim` | root |
 | konfigurácia | `/etc/fim/config.json` | root:fim 0640 |
 | baseline | `/var/lib/fim/baseline.db` | fim |
-| log | `/var/log/fim/fim.log` | fim |
+| log | `/var/log/fim/fim.log` (logrotate: týždenne, 8 kópií) | fim |
 
 - `fim.service` – `watch` ako používateľ `fim` (`ProtectSystem=strict`,
   zapisovať môže len do `/var/lib/fim` a `/var/log/fim`). Pri štarte servera
@@ -132,3 +143,4 @@ Novšie pridané mená (napr. Kiara, Timur) neboli overené voči oficiálnemu z
 - Mená súborov, ktoré nie sú UTF-8, sa ukladajú v stratovom tvare.
 - `index.html` väčší ako 1 MiB sa hlási ako `UNREADABLE`.
 - Ak správu nedoručí Telegram, opakuje sa každý cyklus; bez siete nepríde nič.
+- Súhrnná správa uvádza len prvých 10 udalostí, ostatné sú v logu.

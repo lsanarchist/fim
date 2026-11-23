@@ -1,5 +1,5 @@
-//! Commands `init`, `check` and `watch`: compare the website with the baseline,
-//! open/close incidents and queue alerts.
+//! Commands `init`, `accept`, `check` and `watch`: compare the website with the
+//! baseline, open/close incidents and queue alerts.
 use crate::{alert, daily, db, scan, App, Issue};
 use anyhow::{ensure, Result};
 use chrono::{DateTime, Utc};
@@ -19,8 +19,8 @@ fn scan_site(app: &App) -> (scan::Snapshot, Vec<Issue>) {
     scan::scan(&app.cfg.site_dir, &index)
 }
 
-/// `init`: record a known-good site. index.html must be today's render of the template.
-pub fn init(app: &App) -> Result<()> {
+/// A site that may become the baseline: readable, with index.html = today's template.
+fn known_good(app: &App) -> Result<scan::Snapshot> {
     let template = daily::load_template(&app.cfg.template)?;
     let (files, issues) = scan_site(app);
     ensure!(
@@ -31,10 +31,38 @@ pub fn init(app: &App) -> Result<()> {
         files.get("index.html").map(|e| &e.sha256) == Some(&scan::sha256(template.as_bytes())),
         "index.html does not match the template; run `page` first"
     );
-    db::save_baseline(&mut db::open(&app.cfg.database)?, &files)?;
+    Ok(files)
+}
+
+/// `init`: record a known-good site. An existing baseline is never overwritten.
+pub fn init(app: &App) -> Result<()> {
+    let files = known_good(app)?;
+    db::save_baseline(&mut db::open(&app.cfg.database)?, &files, false)?;
     app.log
         .write("BASELINE_CREATED", &format!("{} entries", files.len()));
     Ok(())
+}
+
+/// `accept`: the administrator confirms the current site as the new baseline (after a
+/// planned change). Every accepted change is logged and one alert is sent.
+pub fn accept(app: &App, send: &mut alert::Send) -> Result<()> {
+    let files = known_good(app)?;
+    let mut db = db::open(&app.cfg.database)?;
+    let changes = compare(&db::load_baseline(&db)?, &files, Vec::new());
+    ensure!(!changes.is_empty(), "the site already matches the baseline");
+    db::save_baseline(&mut db, &files, true)?;
+    for i in &changes {
+        app.log
+            .write("ACCEPTED", &format!("{} {} {}", i.kind, i.path, i.detail));
+    }
+    let text = format!(
+        "FIM: baseline zmenená administrátorom\nPrijaté zmeny: {}\nČas: {}\nServer: {}",
+        changes.len(),
+        app.log.now(),
+        hostname()
+    );
+    db::queue_alert(&db, &text)?;
+    alert::flush(&db, &app.log, send)
 }
 
 /// Lists every difference between the baseline and the current scan.
@@ -84,10 +112,15 @@ pub fn compare(base: &scan::Snapshot, now: &scan::Snapshot, problems: Vec<Issue>
         }
     }
     for path in now.keys().filter(|p| !base.contains_key(*p)) {
-        issues.push(Issue::new("ADDED", path, String::new()));
+        if !issues.iter().any(|i| &i.path == path) {
+            issues.push(Issue::new("ADDED", path, String::new()));
+        }
     }
     issues
 }
+
+/// More new events than this in one cycle (e.g. 1000 added files) become one summary alert.
+const MAX_ALERTS: usize = 5;
 
 fn message(title: &str, issue: &Issue, time: &str, host: &str) -> String {
     let detail = if issue.detail.is_empty() {
@@ -96,9 +129,20 @@ fn message(title: &str, issue: &Issue, time: &str, host: &str) -> String {
         &issue.detail
     };
     format!(
-        "{title}\nTyp: {}\nSúbor: {}\nDetail: {detail}\nČas: {time}\nServer: {host}",
+        "FIM: {title}\nTyp: {}\nSúbor: {}\nDetail: {detail}\nČas: {time}\nServer: {host}",
         issue.kind, issue.path
     )
+}
+
+fn summary(events: &[(&str, &Issue)], time: &str, host: &str) -> String {
+    let mut text = format!("FIM: {} zmien naraz", events.len());
+    for (title, issue) in events.iter().take(10) {
+        text += &format!("\n{title} {} {}", issue.kind, issue.path);
+    }
+    if events.len() > 10 {
+        text += &format!("\n… a ďalších {} (pozri log)", events.len() - 10);
+    }
+    text + &format!("\nČas: {time}\nServer: {host}")
 }
 
 /// One monitoring cycle. Returns the number of open incidents.
@@ -115,25 +159,36 @@ pub fn cycle(app: &App, db: &Connection, send: &mut alert::Send) -> Result<usize
         .map(|i| (i.key(), i))
         .collect();
     let time = app.log.now();
-    let host = hostname();
+    // One transaction per cycle: 10 000 new files must not mean 10 000 disk syncs.
+    let tx = db.unchecked_transaction()?;
+    let mut events = Vec::new();
     for (key, issue) in &current {
         if !open.contains_key(key) {
-            db::add_incident(db, issue, &time)?;
+            db::add_incident(&tx, issue, &time)?;
             app.log.write(
                 "INCIDENT",
                 &format!("{} {} {}", issue.kind, issue.path, issue.detail),
             );
-            db::queue_alert(db, &message("FIM: INCIDENT", issue, &time, &host))?;
+            events.push(("INCIDENT", issue));
         }
     }
     for (key, issue) in &open {
         if !current.contains_key(key) {
-            db::close_incident(db, issue)?;
+            db::close_incident(&tx, issue)?;
             app.log
                 .write("RECOVERED", &format!("{} {}", issue.kind, issue.path));
-            db::queue_alert(db, &message("FIM: obnovené", issue, &time, &host))?;
+            events.push(("obnovené", issue));
         }
     }
+    let host = hostname();
+    if events.len() > MAX_ALERTS {
+        db::queue_alert(&tx, &summary(&events, &time, &host))?;
+    } else {
+        for (title, issue) in events {
+            db::queue_alert(&tx, &message(title, issue, &time, &host))?;
+        }
+    }
+    tx.commit()?;
     alert::flush(db, &app.log, send)?;
     Ok(current.len())
 }

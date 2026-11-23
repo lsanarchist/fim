@@ -32,14 +32,16 @@ pub fn open_read_only(path: &Path) -> Result<Connection> {
     )?)
 }
 
-/// Stores the baseline once. It is never overwritten automatically.
-pub fn save_baseline(db: &mut Connection, files: &Snapshot) -> Result<()> {
-    let count: i64 = db.query_row("SELECT COUNT(*) FROM baseline", [], |r| r.get(0))?;
-    ensure!(
-        count == 0,
-        "baseline already exists; delete the database to create a new one"
-    );
+/// Stores the baseline. `init` never replaces an existing one (`replace = false`);
+/// `accept` replaces it and closes the open incidents, all in one transaction.
+pub fn save_baseline(db: &mut Connection, files: &Snapshot, replace: bool) -> Result<()> {
     let tx = db.transaction()?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM baseline", [], |r| r.get(0))?;
+    ensure!(
+        replace || count == 0,
+        "baseline already exists; use `accept` to confirm changes"
+    );
+    tx.execute_batch("DELETE FROM baseline; DELETE FROM incidents;")?;
     for (path, e) in files {
         tx.execute(
             "INSERT INTO baseline VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -106,10 +108,10 @@ pub fn queue_alert(db: &Connection, text: &str) -> Result<()> {
     Ok(())
 }
 
-/// Unsent alerts, oldest first.
-pub fn pending_alerts(db: &Connection) -> Result<Vec<(i64, String)>> {
-    let mut stmt = db.prepare("SELECT id, text FROM outbox ORDER BY id")?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+/// Unsent alerts with their last error, oldest first.
+pub fn pending_alerts(db: &Connection) -> Result<Vec<(i64, String, Option<String>)>> {
+    let mut stmt = db.prepare("SELECT id, text, last_error FROM outbox ORDER BY id")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

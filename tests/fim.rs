@@ -1,6 +1,6 @@
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use chrono_tz::Europe::Bratislava;
-use fim::{config::Config, daily, db, monitor, page, scan, App};
+use fim::{alert, config::Config, daily, db, monitor, page, scan, App};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 const TOKEN: &str = "123456:fake_token_for_tests_only_xyz";
@@ -230,7 +230,9 @@ fn failed_alert_is_kept_and_retried() {
     let f = fixture();
     let db = db::open(&f.app.cfg.database).unwrap();
     fs::write(f.root.join("site/new.txt"), "x").unwrap();
-    let mut down = |_: &str| -> anyhow::Result<()> { anyhow::bail!("network down") };
+    let mut down =
+        |_: &str| -> anyhow::Result<()> { Err(alert::Unavailable("network down".into()).into()) };
+    assert_eq!(monitor::cycle(&f.app, &db, &mut down).unwrap(), 1);
     assert_eq!(monitor::cycle(&f.app, &db, &mut down).unwrap(), 1);
     assert_eq!(db::pending_alerts(&db).unwrap().len(), 1);
     let mut sent = Vec::new();
@@ -242,7 +244,71 @@ fn failed_alert_is_kept_and_retried() {
     );
     assert!(db::pending_alerts(&db).unwrap().is_empty());
     let log = fs::read_to_string(f.root.join("fim.log")).unwrap();
-    assert!(log.contains("ALERT_FAILED") && !log.contains("fake_token"));
+    assert_eq!(
+        log.matches("ALERT_FAILED").count(),
+        1,
+        "the same error is logged once"
+    );
+    assert!(!log.contains("fake_token"));
+}
+
+#[test]
+fn alerts_are_never_stuck_or_flooded() {
+    let f = fixture();
+    let db = db::open(&f.app.cfg.database).unwrap();
+    // Telegram refuses one message: the next one is still delivered.
+    fs::write(f.root.join("site/a.txt"), "x").unwrap();
+    fs::write(f.root.join("site/b.txt"), "x").unwrap();
+    let mut sent = Vec::new();
+    let mut picky = |text: &str| -> anyhow::Result<()> {
+        anyhow::ensure!(!text.contains("a.txt"), "HTTP 400: refused");
+        sent.push(text.to_string());
+        Ok(())
+    };
+    monitor::cycle(&f.app, &db, &mut picky).unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains("b.txt"));
+    assert_eq!(db::pending_alerts(&db).unwrap().len(), 1);
+    // 30 new files in one cycle give one summary, not 30 messages.
+    for i in 0..30 {
+        fs::write(f.root.join(format!("site/flood{i}.txt")), "x").unwrap();
+    }
+    let mut flood = Vec::new();
+    cycle(&f, &mut flood);
+    assert_eq!(flood.len(), 2, "the old waiting alert + one summary");
+    assert!(flood[1].starts_with("FIM: 30 zmien naraz"), "{}", flood[1]);
+    assert!(flood[1].contains("a ďalších 20"));
+}
+
+#[test]
+fn accept_replaces_the_baseline_after_a_planned_change() {
+    let f = fixture();
+    fs::write(f.root.join("site/style.css"), "body { color: navy }").unwrap();
+    let mut sent = Vec::new();
+    assert_eq!(cycle(&f, &mut sent), 1);
+    let mut alerts = Vec::new();
+    let mut send = |text: &str| -> anyhow::Result<()> {
+        alerts.push(text.to_string());
+        Ok(())
+    };
+    monitor::accept(&f.app, &mut send).unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert!(alerts[0].contains("baseline zmenená") && alerts[0].contains("Prijaté zmeny: 1"));
+    let db = db::open(&f.app.cfg.database).unwrap();
+    assert!(db::open_incidents(&db).unwrap().is_empty());
+    let base = db::load_baseline(&db).unwrap();
+    assert_eq!(
+        base["style.css"].sha256,
+        scan::sha256(b"body { color: navy }")
+    );
+    let log = fs::read_to_string(f.root.join("fim.log")).unwrap();
+    assert!(log.contains("ACCEPTED MODIFIED style.css"));
+    assert_eq!(cycle(&f, &mut sent), 0);
+    let mut ignore = |_: &str| -> anyhow::Result<()> { Ok(()) };
+    assert!(
+        monitor::accept(&f.app, &mut ignore).is_err(),
+        "nothing left to accept"
+    );
 }
 
 #[test]

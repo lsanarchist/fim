@@ -28,6 +28,7 @@ fi
 # 4. Private data outside the website: database and log belong to the monitor.
 install -d -m 0750 -o fim -g fim /var/lib/fim /var/log/fim
 [ -f /var/log/fim/fim.log ] || install -m 0640 -o fim -g fim /dev/null /var/log/fim/fim.log
+install -m 0644 deploy/logrotate-fim /etc/logrotate.d/fim
 
 # 5. Configuration with the token: root may edit it, the fim group may only read it.
 if [ ! -f /etc/fim/config.json ]; then

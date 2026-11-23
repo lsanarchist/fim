@@ -7,6 +7,7 @@ Usage: fim <config.json> <command>
 
 Commands:
   init        create the baseline from a known-good site (never overwrites it)
+  accept      replace the baseline after a planned change (logged and alerted)
   check       compare once; exit code 0 = clean, 1 = incident
   watch       compare every interval_seconds until stopped
   page        write today's date and name day into index.html
@@ -16,6 +17,7 @@ fn run(config: &str, command: &str) -> Result<i32> {
     let app = App::load(Path::new(config))?;
     match command {
         "init" => monitor::init(&app)?,
+        "accept" => monitor::accept(&app, &mut alert::telegram(&app.cfg))?,
         "check" => return monitor::check(&app),
         "watch" => return monitor::watch(&app),
         "page" => page::page(&app)?,
@@ -35,7 +37,7 @@ fn run(config: &str, command: &str) -> Result<i32> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let commands = ["init", "check", "watch", "page", "alert-test"];
+    let commands = ["init", "accept", "check", "watch", "page", "alert-test"];
     if args.len() != 2 || !commands.contains(&args[1].as_str()) {
         eprintln!("{USAGE}");
         std::process::exit(2);
