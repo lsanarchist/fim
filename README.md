@@ -91,6 +91,9 @@ Log má riadky `<čas> <UDALOSŤ> <správa>`, napr.:
 
 ## Nasadenie (Debian/Kali)
 
+Podrobný návod krok za krokom (Telegram bot, inštalácia, obsluha, problémy):
+[docs/NAVOD.md](docs/NAVOD.md).
+
 ```sh
 cargo build --release
 sudo deploy/install.sh   # 1. beh: skopíruje vzor do /etc/fim/config.json
