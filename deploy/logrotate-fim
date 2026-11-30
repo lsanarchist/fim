@@ -1,0 +1,12 @@
+# /etc/logrotate.d/fim - weekly rotation, 8 weeks of history.
+# fim opens the log for every line, so a new file is picked up without a restart.
+/var/log/fim/fim.log {
+    su fim fim
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 fim fim
+}

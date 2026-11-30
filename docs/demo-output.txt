@@ -1,0 +1,67 @@
+
+========== 0. Environment ==========
+Mon Nov 23 05:22:44 AM EST 2026
+kali
+active
+active
+active
+
+========== 1. Page served by nginx ==========
+  <p><!-- FIM:daily -->Dnes je 23. 11. 2026. Meniny má Klement.<!-- /FIM:daily --></p>
+>>> SCREENSHOT: browser http://localhost/ with today's date and name day
+
+========== 2. check on the clean site ==========
+fim check -> exit code 0
+>>> SCREENSHOT: terminal: exit code 0
+
+========== 3. style.css modified ==========
+(waiting 15s for fim.service)
+--- new lines in /var/log/fim/fim.log:
+2026-11-23T11:22:45+01:00 INCIDENT MODIFIED style.css content (SHA-256), size 103 -> 128, mtime 1795386780 -> 1795429364
+2026-11-23T11:22:47+01:00 ALERT_SENT #8 FIM: INCIDENT Typ: MODIFIED Súbor: style.css
+fim check -> exit code 1
+>>> SCREENSHOT: terminal with the INCIDENT line + Telegram message MODIFIED style.css
+
+========== 4. file added and file deleted ==========
+(waiting 15s for fim.service)
+--- new lines in /var/log/fim/fim.log:
+2026-11-23T11:23:07+01:00 INCIDENT ADDED backdoor.php unreadable: Permission denied (os error 13)
+2026-11-23T11:23:08+01:00 INCIDENT DELETED robots.txt 
+2026-11-23T11:23:09+01:00 ALERT_SENT #9 FIM: INCIDENT Typ: ADDED Súbor: backdoor.php
+2026-11-23T11:23:09+01:00 ALERT_SENT #10 FIM: INCIDENT Typ: DELETED Súbor: robots.txt
+>>> SCREENSHOT: Telegram messages ADDED backdoor.php and DELETED robots.txt
+
+========== 5. forged daily block ==========
+  <p><!-- FIM:daily -->Dnes je 23. 11. 2026. Meniny má Hacker.<!-- /FIM:daily --></p>
+(waiting 15s for fim.service)
+--- new lines in /var/log/fim/fim.log:
+2026-11-23T11:23:20+01:00 INCIDENT DAILY_BLOCK index.html daily block does not match today's date and name day
+2026-11-23T11:23:21+01:00 ALERT_SENT #11 FIM: INCIDENT Typ: DAILY_BLOCK Súbor: index.html
+>>> SCREENSHOT: Telegram message DAILY_BLOCK index.html
+
+========== 6. recovery (original files with original metadata) ==========
+(waiting 15s for fim.service)
+--- new lines in /var/log/fim/fim.log:
+2026-11-23T11:23:31+01:00 RECOVERED ADDED backdoor.php
+2026-11-23T11:23:32+01:00 RECOVERED DAILY_BLOCK index.html
+2026-11-23T11:23:33+01:00 RECOVERED DELETED robots.txt
+2026-11-23T11:23:34+01:00 RECOVERED MODIFIED style.css
+2026-11-23T11:23:35+01:00 ALERT_SENT #12 FIM: obnovené Typ: ADDED Súbor: backdoor.php
+2026-11-23T11:23:35+01:00 ALERT_SENT #13 FIM: obnovené Typ: DAILY_BLOCK Súbor: index.html
+2026-11-23T11:23:36+01:00 ALERT_SENT #14 FIM: obnovené Typ: DELETED Súbor: robots.txt
+2026-11-23T11:23:36+01:00 ALERT_SENT #15 FIM: obnovené Typ: MODIFIED Súbor: style.css
+fim check -> exit code 0
+>>> SCREENSHOT: RECOVERED lines + Telegram messages 'FIM: obnovené', exit code 0
+
+========== 7. daily update by the timer (manual start of fim-page.service) ==========
+NEXT                        LEFT LAST                        PASSED UNIT           ACTIVATES
+Mon 2026-11-23 18:00:00 EST  12h Sun 2026-11-22 18:00:00 EST      - fim-page.timer fim-page.service
+
+1 timers listed.
+Pass --all to see loaded but inactive timers, too.
+  <p><!-- FIM:daily -->Dnes je 23. 11. 2026. Meniny má Klement.<!-- /FIM:daily --></p>
+(waiting 15s for fim.service)
+--- new lines in /var/log/fim/fim.log:
+2026-11-23T11:23:44+01:00 PAGE_UPDATED Dnes je 23. 11. 2026. Meniny má Klement.
+fim check -> exit code 0
+>>> SCREENSHOT: PAGE_UPDATED, no INCIDENT, exit code 0
