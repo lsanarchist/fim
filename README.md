@@ -1,5 +1,7 @@
 # FIM – monitorovanie integrity statického webu
 
+Autori: Yaroslav Yakushevych, Daniil Zhylenko
+
 Školský projekt (Softvérová bezpečnosť, Zadanie 1). Program `fim` sleduje súbory
 webovej stránky, porovnáva ich so základným stavom (baseline) v databáze SQLite,
 zapisuje udalosti do logu a pri incidente pošle správu na Telegram.

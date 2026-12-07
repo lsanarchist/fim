@@ -111,6 +111,7 @@ cp -a "$SITE/style.css" "$SITE/robots.txt" "$SITE/index.html" "$BACKUP/"
 
 clear 2> /dev/null || true
 printf '%sFIM – monitorovanie integrity statického webu%s\n' "$B" "$N"
+printf 'Autori: %s\n' 'Yaroslav Yakushevych, Daniil Zhylenko'
 printf '%s, server %s, kontrola každých %ss\n' "$(date '+%d. %m. %Y %H:%M:%S %Z')" "$(hostname)" "$INTERVAL"
 
 # =====================================================================
