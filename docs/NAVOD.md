@@ -1,5 +1,7 @@
 # Návod na inštaláciu a obsluhu FIM
 
+Autori: Yaroslav Yakushevych, Daniil Zhylenko
+
 Postup od čistého servera po bežiace monitorovanie. Overené na Kali Linux 2025.4
 vo VirtualBoxe (Rust 1.98, nginx, systemd).
 
